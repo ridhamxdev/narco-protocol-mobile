@@ -8,10 +8,16 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#f7f5f1",
+    "owner": "ridhamdev3",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "cloud.ridhamgoyal.narcoprotocol",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "cloud.ridhamgoyal.narcoprotocol",
       "adaptiveIcon": {
         "backgroundColor": "#f7f5f1",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -39,6 +45,12 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "16a14b62-27e9-4ac3-89ad-d59b779fbc64"
+      }
     }
   }
 }
