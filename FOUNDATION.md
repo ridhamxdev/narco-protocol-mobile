@@ -80,11 +80,15 @@ import { apiGet, apiSend, login, logout, getToken, AuthProvider, useAuth, useApi
   low-level actions (persist/clear token+user in SecureStore). Prefer
   `useAuth().signIn/signOut` from components; these exist for the provider
   itself and for non-component call sites.
-- Any `401` from `apiGet`/`apiSend`/`login` clears the stored token and
+- Any `401` from `apiGet`/`apiSend` clears the stored token and
   invokes the AuthProvider's internal unauthorized handler, which flips
   `useAuth().token` to `null` — the root layout's `Stack.Protected` guard
   then swaps to the Login screen automatically. Screens don't need to handle
   401 themselves beyond catching the thrown `ApiError` to show a toast.
+- The public auth endpoints (`/api/auth/login`, `/api/auth/register`) are
+  exempt: the server returns `401 {"error":"Wrong email or password"}` for
+  bad credentials, so a 401 there throws an `ApiError` carrying the server's
+  own message and leaves any stored token alone.
 
 **AuthContext** — `AuthProvider` wraps the app root (already done in
 `app/_layout.tsx`; do not wrap again).

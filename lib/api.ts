@@ -2,9 +2,10 @@
  * NARCO PROTOCOL — API client, auth storage and data-fetching hook.
  *
  * Thin client over the hosted backend at API_BASE. All requests attach the
- * bearer token from expo-secure-store. Any 401 response wipes the stored
- * token and calls the AuthProvider's sign-out path (which routes back to
- * Login via the root layout's Stack.Protected guard).
+ * bearer token from expo-secure-store. A 401 on an *authed* endpoint wipes the
+ * stored token and calls the AuthProvider's sign-out path (which routes back to
+ * Login via the root layout's Stack.Protected guard). A 401 from the public
+ * auth endpoints surfaces the server's own message instead (see PUBLIC_PATHS).
  *
  * See FOUNDATION.md for full usage docs of every export below.
  */
@@ -72,7 +73,16 @@ export function setUnauthorizedHandler(fn: (() => void) | null): void {
 // Low-level request
 // ---------------------------------------------------------------------------
 
+/**
+ * Public endpoints. A 401 from these means "bad credentials", NOT "session
+ * expired" — the server answers `POST /api/auth/login` with 401
+ * `{error:"Wrong email or password"}`. Treating that as an expired session
+ * would hide the real reason the sign-in failed.
+ */
+const PUBLIC_PATHS = ['/api/auth/login', '/api/auth/register'];
+
 async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}?`));
   const token = await getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -87,7 +97,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     throw new ApiError('Network request failed — check your connection.', 0);
   }
 
-  if (res.status === 401) {
+  if (res.status === 401 && !isPublic) {
     await clearToken();
     unauthorizedHandler?.();
     throw new ApiError('Session expired. Please sign in again.', 401);
