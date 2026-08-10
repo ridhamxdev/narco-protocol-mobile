@@ -568,20 +568,21 @@ export function MealEditor({ meal, log, refresh, date }: MealEditorProps) {
         onPress={() => setOpen((v) => !v)}
         style={styles.mealHeader}
       >
-        <Text style={styles.mealName}>{MEAL_LABELS[meal]}</Text>
+        <Text style={styles.mealName} numberOfLines={1}>
+          {MEAL_LABELS[meal]}
+        </Text>
         <Text style={[styles.mealSummary, !logged && styles.mealSummaryEmpty]} numberOfLines={1}>
           {logged ? log?.items || 'logged' : 'not logged'}
         </Text>
-        {logged && !!log?.kcal && (
-          <Text style={styles.mealMacro}>
-            {log.kcal} kcal · {log.protein ?? 0}g P
-          </Text>
-        )}
+        {/* Right-hand meta is a non-shrinking group so it can't ride over the summary text. */}
         {logged && (
-          <Text style={[styles.mealTag, log?.clean ? styles.mealTagClean : styles.mealTagOily]}>
-            {log?.clean ? 'clean' : 'oily'}
-            {log?.oats ? ' · oats' : ''}
-          </Text>
+          <View style={styles.mealMeta}>
+            {!!log?.kcal && <Text style={styles.mealMacro}>{log.kcal} kcal</Text>}
+            <Text style={[styles.mealTag, log?.clean ? styles.mealTagClean : styles.mealTagOily]}>
+              {log?.clean ? 'clean' : 'oily'}
+              {log?.oats ? ' · oats' : ''}
+            </Text>
+          </View>
         )}
         <ChevronDown size={16} color={colors.faint} style={open ? styles.chevronOpen : undefined} />
       </Pressable>
@@ -763,7 +764,7 @@ export function GymEditor({ log, refresh, date }: GymEditorProps) {
               formatValue={fmtMin}
               disabled={usingRange}
             />
-            <Text style={styles.hint}>or log a time window ↓</Text>
+            <Text style={[styles.hint, styles.gymStepperHint]}>or log a time window ↓</Text>
           </View>
           <TimeRange value={range} onChange={setRange} style={styles.rangeBlock} />
         </View>
@@ -844,10 +845,16 @@ export function GameEditor({ game, refresh, date }: GameEditorProps) {
           add
         </Chip>
       </View>
-      <View style={styles.gameRangeRow}>
+      {/*
+        The two HH:MM fields are `flex: 1`, so they need a block that owns the
+        full card width. Sitting them in a row next to the chip made the chip
+        overflow the card edge and collide with the inputs.
+      */}
+      <View style={styles.gameRangeBlock}>
         <TimeRange value={range} onChange={setRange} />
         <Chip
           disabled={!(rangeMinutes && rangeMinutes > 0)}
+          style={styles.gameRangeAddChip}
           onPress={() => {
             if (rangeMinutes && rangeMinutes > 0) {
               add({ start: range.start, end: range.end }, fmtMin(rangeMinutes));
@@ -937,8 +944,9 @@ export function SleepEditor({ log, target, refresh, date }: SleepEditorProps) {
         maxLength={5}
         containerStyle={styles.sleepInput}
       />
+      {/* Target time already sits in the section title — repeating it here overflowed the button. */}
       <Button variant="gold" onPress={save} disabled={busy} style={styles.sleepBtn}>
-        {`Log bedtime · by ${target}`}
+        Log bedtime
       </Button>
     </View>
   );
@@ -1058,12 +1066,12 @@ export function SmokingEditor({ count, refresh, date }: SmokingEditorProps) {
         <View style={[styles.smokeIcon, clean ? styles.smokeIconClean : styles.smokeIconDirty]}>
           {clean ? <CigaretteOff size={20} color={colors.goldhi} /> : <Cigarette size={20} color={colors.blood} />}
         </View>
-        <View>
+        <View style={styles.smokeText}>
           <View style={styles.smokeNumRow}>
             <Text style={[textStyles.displayNum, styles.smokeNum, { color: clean ? colors.cream : colors.blood }]}>{count}</Text>
             <Text style={styles.smokeToday}> today</Text>
           </View>
-          <Text style={[styles.smokeCopy, { color: clean ? colors.goldhi : colors.ash }]}>
+          <Text style={[styles.smokeCopy, { color: clean ? colors.goldhi : colors.ash }]} numberOfLines={2}>
             {clean ? 'Smoke-free — keep the streak' : 'every one resets the clock'}
           </Text>
         </View>
@@ -1141,13 +1149,22 @@ const styles = StyleSheet.create({
   recentDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.gold },
   recentCompany: { fontSize: 12.5, fontWeight: '600', color: colors.cream, flexShrink: 1 },
   recentRole: { fontSize: 12.5, color: colors.faint, flexShrink: 1 },
-  recentStatus: { marginLeft: 'auto', fontSize: 11, fontWeight: '600', color: colors.ash, textTransform: 'capitalize' },
+  recentStatus: {
+    marginLeft: 'auto',
+    flexShrink: 0,
+    paddingLeft: spacing.sm,
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.ash,
+    textTransform: 'capitalize',
+  },
   mealBox: { borderRadius: radii.card, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.well, overflow: 'hidden' },
   mealBoxLogged: { borderColor: 'rgba(217,164,65,0.5)', backgroundColor: 'rgba(217,164,65,0.05)' },
   mealHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md },
-  mealName: { width: 80, fontSize: 13, fontWeight: '600', color: colors.cream },
-  mealSummary: { flex: 1, fontSize: 12.5, color: colors.ash },
+  mealName: { width: 66, flexShrink: 0, fontSize: 13, fontWeight: '600', color: colors.cream },
+  mealSummary: { flex: 1, minWidth: 0, fontSize: 12.5, color: colors.ash },
   mealSummaryEmpty: { color: colors.faint },
+  mealMeta: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   mealMacro: { fontSize: 11, color: colors.ash, ...textStyles.monoData },
   mealTag: { fontSize: 11, fontWeight: '600' },
   mealTagClean: { color: colors.goldhi },
@@ -1176,22 +1193,37 @@ const styles = StyleSheet.create({
   },
   gymSummaryBody: { flex: 1, minWidth: 0 },
   gymSummaryTitle: { fontSize: 13, fontWeight: '500', color: colors.cream, textTransform: 'capitalize' },
-  gymSummaryActions: { flexDirection: 'row', gap: spacing.xs },
-  lockedRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.md },
+  gymSummaryActions: { flexDirection: 'row', gap: spacing.xs, flexShrink: 0 },
+  lockedRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.md, flexWrap: 'wrap' },
   gymStepperBlock: { marginTop: spacing.md, gap: spacing.sm },
-  gymStepperRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  gymStepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  gymStepperHint: { flexShrink: 1 },
   overLimitText: { marginTop: spacing.sm, fontSize: 12, fontWeight: '600', color: colors.blood },
   customMinInput: { width: 72 },
-  gameRangeRow: { marginTop: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  gameRangeBlock: { marginTop: spacing.sm, gap: spacing.sm },
+  gameRangeAddChip: { alignSelf: 'flex-start' },
   sleepRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  sleepInput: { width: 110 },
-  sleepBtn: { flex: 1 },
-  sleepTime: { flex: 1, fontSize: 13.5, fontWeight: '500', color: colors.cream, ...textStyles.monoData },
-  sleepActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  peopleBottomRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
+  sleepInput: { width: 104, flexShrink: 0 },
+  sleepBtn: { flex: 1, minWidth: 0, paddingHorizontal: spacing.md },
+  sleepTime: { flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: '500', color: colors.cream, ...textStyles.monoData },
+  sleepActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 0 },
+  peopleBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
   peopleLogBtn: { marginLeft: 'auto' },
   smokeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  smokeLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexShrink: 1 },
+  smokeLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1, minWidth: 0 },
+  smokeText: { flex: 1, minWidth: 0 },
   smokeIcon: { width: 44, height: 44, borderRadius: radii.sm + 4, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   smokeIconClean: { borderColor: 'rgba(217,164,65,0.5)', backgroundColor: 'rgba(217,164,65,0.07)' },
   smokeIconDirty: { borderColor: 'rgba(179,54,42,0.4)', backgroundColor: 'rgba(179,54,42,0.07)' },
@@ -1199,7 +1231,7 @@ const styles = StyleSheet.create({
   smokeNum: { fontSize: 26 },
   smokeToday: { fontSize: 13, fontWeight: '600', color: colors.ash },
   smokeCopy: { marginTop: 2, fontSize: 11.5, fontWeight: '500' },
-  smokeActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  smokeActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 0 },
   smokeBtn: {
     width: 36,
     height: 36,

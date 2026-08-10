@@ -4,7 +4,20 @@
  * of cards built on the shared editors from components/editors.tsx.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Linking, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  LayoutChangeEvent,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from 'react-native';
 import { Link } from 'expo-router';
 import {
   Briefcase,
@@ -23,9 +36,12 @@ import {
   Utensils,
 } from 'lucide-react-native';
 import {
+  ActionDrawer,
   Button,
   Card,
+  DrawerAction,
   EmptyState,
+  Fab,
   Input,
   NumberTicker,
   ScreenScroll,
@@ -34,6 +50,7 @@ import {
   Stamp,
   StampGold,
   VaultRow,
+  useSectionJump,
   useToast,
 } from '../../components/ui';
 import { fmtMin } from '../../components/logging';
@@ -119,26 +136,60 @@ function fmtDay(date: string): string {
 
 export default function TodayScreen() {
   const { data, error, loading, refreshing, refresh } = useApi<TodayPayload>('/api/today');
+  const scrollRef = useRef<ScrollView>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const sections = useSectionJump(scrollRef);
+
+  const actions: DrawerAction[] = data
+    ? [
+        { key: 'protocol', label: 'The protocol', hint: `${data.score.done}/${data.score.total} closed`, icon: <CircleCheck size={17} color={colors.golddeep} /> },
+        { key: 'targets', label: 'Targets today', hint: `${data.tasks.filter((t) => t.done).length}/${data.tasks.length} done`, icon: <ListChecks size={17} color={colors.golddeep} /> },
+        { key: 'apps', label: 'Log an application', hint: `${data.apps.count}/${data.apps.target} today`, icon: <Briefcase size={17} color={colors.golddeep} /> },
+        { key: 'calls', label: 'Schedule a call', hint: data.calls.overdue.length ? `${data.calls.overdue.length} overdue` : 'call-backs', icon: <Phone size={17} color={colors.golddeep} /> },
+        { key: 'person', label: 'Log quality time', hint: data.person.default || 'who matters today', icon: <Heart size={17} color={colors.golddeep} /> },
+        { key: 'food', label: 'Log a meal', hint: `${MEALS.filter((m) => data.food[m]).length}/4 logged`, icon: <Utensils size={17} color={colors.golddeep} /> },
+        { key: 'gym', label: 'Log a gym session', hint: `${data.gym.week}/7 this week`, icon: <Dumbbell size={17} color={colors.golddeep} /> },
+        { key: 'game', label: 'Log game time', hint: `${fmtMin(data.game.minutes)} / ${fmtMin(data.game.limit)}`, icon: <Gamepad2 size={17} color={colors.golddeep} /> },
+        { key: 'sleep', label: 'Log bedtime', hint: `in bed by ${data.sleep.target}`, icon: <MoonStar size={17} color={colors.golddeep} /> },
+        ...(data.smoking?.track
+          ? [{ key: 'smoking', label: 'Quit smoking', hint: data.smoking.count === 0 ? 'clean today' : `${data.smoking.count} today`, icon: <Cigarette size={17} color={colors.golddeep} /> }]
+          : []),
+      ].map((a) => ({ ...a, onPress: () => sections.jumpTo(a.key) }))
+    : [];
 
   return (
-    <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
-      {loading ? (
-        <LoadingSkeleton />
-      ) : error ? (
-        <Card>
-          <Text style={styles.errorText}>{error}</Text>
-          <Button variant="line" onPress={refresh} style={styles.retryBtn}>
-            Try again
-          </Button>
-        </Card>
-      ) : data ? (
-        <TodayBody data={data} refresh={refresh} />
-      ) : (
-        <Card>
-          <EmptyState title="No data" />
-        </Card>
+    <View style={styles.screenRoot}>
+      <ScreenScroll refreshing={refreshing} onRefresh={refresh} scrollRef={scrollRef} hasFab={!!data}>
+        {loading ? (
+          <LoadingSkeleton />
+        ) : error ? (
+          <Card>
+            <Text style={styles.errorText}>{error}</Text>
+            <Button variant="line" onPress={refresh} style={styles.retryBtn}>
+              Try again
+            </Button>
+          </Card>
+        ) : data ? (
+          <TodayBody data={data} refresh={refresh} register={sections.register} />
+        ) : (
+          <Card>
+            <EmptyState title="No data" />
+          </Card>
+        )}
+      </ScreenScroll>
+
+      {!!data && (
+        <>
+          <Fab active={drawerOpen} onPress={() => setDrawerOpen(true)} accessibilityLabel="Quick log" />
+          <ActionDrawer
+            visible={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            title="Quick log"
+            actions={actions}
+          />
+        </>
       )}
-    </ScreenScroll>
+    </View>
   );
 }
 
@@ -165,7 +216,15 @@ function LoadingSkeleton() {
 // Body
 // ---------------------------------------------------------------------------
 
-function TodayBody({ data, refresh }: { data: TodayPayload; refresh: () => void | Promise<void> }) {
+function TodayBody({
+  data,
+  refresh,
+  register,
+}: {
+  data: TodayPayload;
+  refresh: () => void | Promise<void>;
+  register: (key: string) => (e: LayoutChangeEvent) => void;
+}) {
   const loggedMeals = MEALS.filter((m) => data.food[m]).length;
   const personTotal = data.person.entries.reduce((s, p) => s + p.minutes, 0);
 
@@ -173,137 +232,157 @@ function TodayBody({ data, refresh }: { data: TodayPayload; refresh: () => void 
     <>
       <DayHeader data={data} />
 
-      <Card>
-        <SectionHead
-          icon={<CircleCheck size={14} color={colors.golddeep} />}
-          title="The protocol"
-          aside={
-            <Text style={styles.asideText}>
-              {data.score.done}/{data.score.total}
-            </Text>
-          }
-        />
-        <ChecklistEditor items={data.items} refresh={refresh} />
-      </Card>
-
-      <Card>
-        <SectionHead
-          icon={<ListChecks size={14} color={colors.golddeep} />}
-          title="Targets today"
-          aside={
-            data.tasks.length ? (
-              <Text style={styles.asideText}>
-                {data.tasks.filter((t) => t.done).length}/{data.tasks.length}
-              </Text>
-            ) : undefined
-          }
-        />
-        <TargetsEditor tasks={data.tasks} refresh={refresh} />
-      </Card>
-
-      <Card>
-        <SectionHead
-          icon={<Briefcase size={14} color={colors.golddeep} />}
-          title="Applications"
-          aside={
-            <Link href="/pipeline" asChild>
-              <Pressable hitSlop={8}>
-                <Text style={styles.linkText}>pipeline →</Text>
-              </Pressable>
-            </Link>
-          }
-        />
-        <AppsQuickAdd count={data.apps.count} target={data.apps.target} recent={data.apps.recent} refresh={refresh} />
-      </Card>
-
-      <CallsCard data={data} refresh={refresh} />
-
-      <Card>
-        <SectionHead
-          icon={<Heart size={14} color={colors.golddeep} />}
-          title="Quality time"
-          aside={personTotal > 0 ? <Text style={styles.asideText}>{fmtMin(personTotal)} today</Text> : undefined}
-        />
-        <PeopleEditor entries={data.person.entries} defaultPerson={data.person.default} refresh={refresh} />
-      </Card>
-
-      <Card>
-        <SectionHead
-          icon={<Utensils size={14} color={colors.golddeep} />}
-          title="Food log"
-          aside={
-            <Text style={styles.asideText}>
-              {data.nutrition.kcal > 0 ? `${data.nutrition.kcal} kcal · ${data.nutrition.protein}g protein` : `${loggedMeals}/4 meals`}
-            </Text>
-          }
-        />
-        <View style={styles.mealStack}>
-          {MEALS.map((m) => (
-            <MealEditor key={m} meal={m} log={data.food[m]} refresh={refresh} />
-          ))}
-        </View>
-        {data.nutrition.kcal > 0 && (
-          <Text style={styles.nutritionSummary}>
-            Today: {data.nutrition.kcal} kcal · P {data.nutrition.protein}g · C {data.nutrition.carbs}g · F {data.nutrition.fat}g
-          </Text>
-        )}
-      </Card>
-
-      <Card>
-        <SectionHead
-          icon={<Dumbbell size={14} color={colors.golddeep} />}
-          title="Gym"
-          aside={
-            <Text style={styles.asideText}>
-              {data.gym.streak}d streak · {data.gym.week}/7 this week
-            </Text>
-          }
-        />
-        <GymEditor log={data.gym.today} refresh={refresh} />
-      </Card>
-
-      <Card>
-        <SectionHead
-          icon={<Gamepad2 size={14} color={colors.golddeep} />}
-          title="Game time"
-          aside={
-            data.game.minutes > data.game.limit ? (
-              <Stamp>Over limit</Stamp>
-            ) : (
-              <Text style={styles.asideText}>
-                {fmtMin(data.game.minutes)} / {fmtMin(data.game.limit)}
-              </Text>
-            )
-          }
-        />
-        <GameEditor game={data.game} refresh={refresh} />
-      </Card>
-
-      <Card>
-        <SectionHead
-          icon={<MoonStar size={14} color={colors.golddeep} />}
-          title={`Sleep · in bed by ${data.sleep.target}`}
-          aside={data.sleep.last ? <Text style={styles.asideText}>last night {data.sleep.last.time}</Text> : undefined}
-        />
-        <SleepEditor log={data.sleep.today} target={data.sleep.target} refresh={refresh} />
-        <Text style={styles.sleepFootnote}>Logging after midnight still counts for tonight — the day flips at 05:00.</Text>
-      </Card>
-
-      {data.smoking?.track && (
+      <View onLayout={register('protocol')}>
         <Card>
           <SectionHead
-            icon={<Cigarette size={14} color={colors.golddeep} />}
-            title="Quit smoking"
+            icon={<CircleCheck size={14} color={colors.golddeep} />}
+            title="The protocol"
             aside={
-              data.smoking.count === 0 ? (
-                <Text style={styles.cleanAside}>clean</Text>
+              <Text style={styles.asideText}>
+                {data.score.done}/{data.score.total}
+              </Text>
+            }
+          />
+          <ChecklistEditor items={data.items} refresh={refresh} />
+        </Card>
+      </View>
+
+      <View onLayout={register('targets')}>
+        <Card>
+          <SectionHead
+            icon={<ListChecks size={14} color={colors.golddeep} />}
+            title="Targets today"
+            aside={
+              data.tasks.length ? (
+                <Text style={styles.asideText}>
+                  {data.tasks.filter((t) => t.done).length}/{data.tasks.length}
+                </Text>
+              ) : undefined
+            }
+          />
+          <TargetsEditor tasks={data.tasks} refresh={refresh} />
+        </Card>
+      </View>
+
+      <View onLayout={register('apps')}>
+        <Card>
+          <SectionHead
+            icon={<Briefcase size={14} color={colors.golddeep} />}
+            title="Applications"
+            aside={
+              <Link href="/pipeline" asChild>
+                <Pressable hitSlop={8}>
+                  <Text style={styles.linkText}>pipeline →</Text>
+                </Pressable>
+              </Link>
+            }
+          />
+          <AppsQuickAdd count={data.apps.count} target={data.apps.target} recent={data.apps.recent} refresh={refresh} />
+        </Card>
+      </View>
+
+      <View onLayout={register('calls')}>
+        <CallsCard data={data} refresh={refresh} />
+      </View>
+
+      <View onLayout={register('person')}>
+        <Card>
+          <SectionHead
+            icon={<Heart size={14} color={colors.golddeep} />}
+            title="Quality time"
+            aside={personTotal > 0 ? <Text style={styles.asideText}>{fmtMin(personTotal)} today</Text> : undefined}
+          />
+          <PeopleEditor entries={data.person.entries} defaultPerson={data.person.default} refresh={refresh} />
+        </Card>
+      </View>
+
+      <View onLayout={register('food')}>
+        <Card>
+          <SectionHead
+            icon={<Utensils size={14} color={colors.golddeep} />}
+            title="Food log"
+            aside={
+              <Text style={styles.asideText}>
+                {data.nutrition.kcal > 0 ? `${data.nutrition.kcal} kcal · ${data.nutrition.protein}g P` : `${loggedMeals}/4 meals`}
+              </Text>
+            }
+          />
+          <View style={styles.mealStack}>
+            {MEALS.map((m) => (
+              <MealEditor key={m} meal={m} log={data.food[m]} refresh={refresh} />
+            ))}
+          </View>
+          {data.nutrition.kcal > 0 && (
+            <Text style={styles.nutritionSummary}>
+              Today: {data.nutrition.kcal} kcal · P {data.nutrition.protein}g · C {data.nutrition.carbs}g · F {data.nutrition.fat}g
+            </Text>
+          )}
+        </Card>
+      </View>
+
+      <View onLayout={register('gym')}>
+        <Card>
+          <SectionHead
+            icon={<Dumbbell size={14} color={colors.golddeep} />}
+            title="Gym"
+            aside={
+              <Text style={styles.asideText}>
+                {data.gym.streak}d · {data.gym.week}/7
+              </Text>
+            }
+          />
+          <GymEditor log={data.gym.today} refresh={refresh} />
+        </Card>
+      </View>
+
+      <View onLayout={register('game')}>
+        <Card>
+          <SectionHead
+            icon={<Gamepad2 size={14} color={colors.golddeep} />}
+            title="Game time"
+            aside={
+              data.game.minutes > data.game.limit ? (
+                <Stamp>Over limit</Stamp>
               ) : (
-                <Text style={styles.asideText}>{data.smoking.count} today</Text>
+                <Text style={styles.asideText}>
+                  {fmtMin(data.game.minutes)} / {fmtMin(data.game.limit)}
+                </Text>
               )
             }
           />
-          <SmokingEditor count={data.smoking.count} refresh={refresh} />
+          <GameEditor game={data.game} refresh={refresh} />
         </Card>
+      </View>
+
+      <View onLayout={register('sleep')}>
+        <Card>
+          <SectionHead
+            icon={<MoonStar size={14} color={colors.golddeep} />}
+            title={`Sleep · by ${data.sleep.target}`}
+            aside={data.sleep.last ? <Text style={styles.asideText}>last {data.sleep.last.time}</Text> : undefined}
+          />
+          <SleepEditor log={data.sleep.today} target={data.sleep.target} refresh={refresh} />
+          <Text style={styles.sleepFootnote}>Logging after midnight still counts for tonight — the day flips at 05:00.</Text>
+        </Card>
+      </View>
+
+      {data.smoking?.track && (
+        <View onLayout={register('smoking')}>
+          <Card>
+            <SectionHead
+              icon={<Cigarette size={14} color={colors.golddeep} />}
+              title="Quit smoking"
+              aside={
+                data.smoking.count === 0 ? (
+                  <Text style={styles.cleanAside}>clean</Text>
+                ) : (
+                  <Text style={styles.asideText}>{data.smoking.count} today</Text>
+                )
+              }
+            />
+            <SmokingEditor count={data.smoking.count} refresh={refresh} />
+          </Card>
+        </View>
       )}
     </>
   );
@@ -532,6 +611,7 @@ function OverduePulse({ children, style }: { children: React.ReactNode; style?: 
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
+  screenRoot: { flex: 1, backgroundColor: colors.void },
   errorText: { fontSize: 13, color: colors.blood, textAlign: 'center', ...textStyles.monoData },
   retryBtn: { marginTop: spacing.md },
   headerCard: { paddingVertical: spacing.xl },
@@ -578,6 +658,7 @@ const styles = StyleSheet.create({
   callPerson: { fontSize: 13.5, fontWeight: '700', color: colors.cream },
   callMeta: { fontSize: 11.5, color: colors.ash, ...textStyles.monoData },
   callBtn: {
+    flexShrink: 0,
     minHeight: 32,
     borderRadius: radii.button,
     borderWidth: 1,

@@ -124,6 +124,28 @@ export const cardShadow = Platform.select({
 /** Minimum native tap target (SPEC: "Native min-height 44 for tap targets"). */
 export const MIN_TAP = 44;
 
-export const tokens = { colors, spacing, radii, rampStops, textStyles, cardShadow, MIN_TAP } as const;
+/**
+ * Layout constants shared between the tab bar, the toast host and the FAB.
+ * `TAB_BAR_BASE` is the bar's height *excluding* the bottom safe-area inset —
+ * every consumer adds `insets.bottom` itself so the bar never sits under the
+ * home indicator / gesture pill.
+ */
+export const TAB_BAR_BASE = 58;
+export const FAB_SIZE = 56;
+/** Bottom padding a scroll view needs so its last card clears the FAB. */
+export const FAB_SCROLL_CLEARANCE = FAB_SIZE + spacing.xxl;
+
+export const tokens = {
+  colors,
+  spacing,
+  radii,
+  rampStops,
+  textStyles,
+  cardShadow,
+  MIN_TAP,
+  TAB_BAR_BASE,
+  FAB_SIZE,
+  FAB_SCROLL_CLEARANCE,
+} as const;
 
 export default tokens;

@@ -19,6 +19,8 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
   Platform,
   Pressable,
@@ -37,9 +39,19 @@ import {
   ViewStyle,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, X as XIcon, Minus, Plus } from 'lucide-react-native';
-import { colors, radii, spacing, textStyles, cardShadow, MIN_TAP } from '../theme/tokens';
+import {
+  colors,
+  radii,
+  spacing,
+  textStyles,
+  cardShadow,
+  MIN_TAP,
+  TAB_BAR_BASE,
+  FAB_SIZE,
+  FAB_SCROLL_CLEARANCE,
+} from '../theme/tokens';
 
 // ---------------------------------------------------------------------------
 // Reduce-motion helper — every animated primitive below checks this and, if
@@ -220,15 +232,25 @@ export type SectionHeadProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-/** Small label row used atop every card section: gold icon + uppercase-ish title + optional right-side aside. */
+/**
+ * Small label row used atop every card section: gold icon + uppercase-ish title
+ * + optional right-side aside.
+ *
+ * Layout note: React Native defaults every flex child to `flexShrink: 0`, so a
+ * long title next to a long aside used to push the aside straight off the card
+ * edge (it read as the two colliding). The title group shrinks and truncates;
+ * the aside never shrinks, so numbers stay readable.
+ */
 export function SectionHead({ icon, title, aside, style }: SectionHeadProps) {
   return (
     <View style={[styles.sectionHead, style]}>
       <View style={styles.sectionHeadLeft}>
         {icon}
-        <Text style={textStyles.ledgerHead}>{title}</Text>
+        <Text style={[textStyles.ledgerHead, styles.sectionHeadTitle]} numberOfLines={1}>
+          {title}
+        </Text>
       </View>
-      {aside}
+      {aside != null && <View style={styles.sectionHeadAside}>{aside}</View>}
     </View>
   );
 }
@@ -561,22 +583,31 @@ export function Sheet({ visible, onClose, title, children }: SheetProps) {
 
   return (
     <Modal transparent visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.sheetBackdrop} onPress={onClose} accessibilityLabel="Close">
-        <Pressable onPress={() => {}} style={{ width: '100%' }}>
-          <Animated.View style={[styles.sheetPanel, { transform: [{ translateY }] }]}>
-            <View style={styles.sheetHandle} />
-            {!!title && (
-              <View style={styles.sheetHeader}>
-                <Text style={styles.sheetTitle}>{title}</Text>
-                <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close" accessibilityRole="button">
-                  <XIcon size={20} color={colors.ash} />
-                </Pressable>
-              </View>
-            )}
+      <KeyboardAvoidingView style={styles.sheetRoot} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Pressable style={styles.sheetBackdrop} onPress={onClose} accessibilityLabel="Close" />
+        <Animated.View style={[styles.sheetPanel, { transform: [{ translateY }] }]}>
+          <View style={styles.sheetHandle} />
+          {!!title && (
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle} numberOfLines={1}>
+                {title}
+              </Text>
+              <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close" accessibilityRole="button">
+                <XIcon size={20} color={colors.ash} />
+              </Pressable>
+            </View>
+          )}
+          <ScrollView
+            style={styles.sheetScroll}
+            contentContainerStyle={styles.sheetScrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
             <SafeAreaView edges={['bottom']}>{children}</SafeAreaView>
-          </Animated.View>
-        </Pressable>
-      </Pressable>
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -708,12 +739,25 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <View pointerEvents="none" style={styles.toastHost}>
-        {toasts.map((t) => (
-          <ToastBubble key={t.id} item={t} />
-        ))}
-      </View>
+      <ToastHost toasts={toasts} />
     </ToastContext.Provider>
+  );
+}
+
+/**
+ * Toasts sit above the tab bar rather than on top of it — the host lives at the
+ * app root (outside the navigator), so it has to clear the bar height plus the
+ * bottom safe-area inset itself.
+ */
+function ToastHost({ toasts }: { toasts: ToastItem[] }) {
+  const insets = useSafeAreaInsets();
+  if (toasts.length === 0) return null;
+  return (
+    <View pointerEvents="none" style={[styles.toastHost, { bottom: insets.bottom + TAB_BAR_BASE + spacing.md }]}>
+      {toasts.map((t) => (
+        <ToastBubble key={t.id} item={t} />
+      ))}
+    </View>
   );
 }
 
@@ -757,14 +801,31 @@ export type ScreenScrollProps = {
   onRefresh?: () => void;
   contentContainerStyle?: StyleProp<ViewStyle>;
   edges?: RefreshControlProps extends never ? never : ('top' | 'bottom' | 'left' | 'right')[];
+  /** Ref to the underlying ScrollView — used by the FAB drawer to jump to a section. */
+  scrollRef?: React.RefObject<ScrollView | null>;
+  /** Reserve bottom padding so the last card clears a floating action button. */
+  hasFab?: boolean;
 };
 
 /** SafeAreaView + ScrollView shell for every tab screen. Wire `refreshing`/`onRefresh` to useApi's refresh(). */
-export function ScreenScroll({ children, refreshing, onRefresh, contentContainerStyle, edges = ['top'] }: ScreenScrollProps) {
+export function ScreenScroll({
+  children,
+  refreshing,
+  onRefresh,
+  contentContainerStyle,
+  edges = ['top'],
+  scrollRef,
+  hasFab = false,
+}: ScreenScrollProps) {
   return (
     <SafeAreaView style={styles.screen} edges={edges as any}>
       <ScrollView
-        contentContainerStyle={[styles.screenContent, contentContainerStyle]}
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.screenContent,
+          hasFab && { paddingBottom: FAB_SCROLL_CLEARANCE },
+          contentContainerStyle,
+        ]}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           onRefresh ? (
@@ -775,6 +836,140 @@ export function ScreenScroll({ children, refreshing, onRefresh, contentContainer
         {children}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Fab + ActionDrawer
+// ---------------------------------------------------------------------------
+
+export type FabProps = {
+  onPress: () => void;
+  icon?: React.ReactNode;
+  accessibilityLabel?: string;
+  /** Rotates the icon 45° — pair with a Plus icon so it reads as an X while the drawer is open. */
+  active?: boolean;
+  style?: StyleProp<ViewStyle>;
+};
+
+/**
+ * Circular floating action button, pinned bottom-right of the screen.
+ *
+ * Render it as a *sibling* of ScreenScroll inside a `flex: 1` View so it floats
+ * over the content but still sits above the tab bar.
+ */
+export function Fab({ onPress, icon, accessibilityLabel = 'Quick log', active = false, style }: FabProps) {
+  const reduceMotion = useReduceMotion();
+  const spin = useRef(new Animated.Value(active ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      spin.setValue(active ? 1 : 0);
+      return;
+    }
+    Animated.spring(spin, { toValue: active ? 1 : 0, useNativeDriver: true, friction: 7, tension: 120 }).start();
+  }, [active, reduceMotion, spin]);
+
+  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] });
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={({ pressed }) => [styles.fab, pressed && styles.fabPressed, style]}
+    >
+      <Animated.View style={{ transform: [{ rotate }] }}>
+        {icon ?? <Plus size={26} color={colors.inkbtnText} strokeWidth={2.4} />}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+export type SectionJump = {
+  /** Wrap each jumpable card in `<View onLayout={register('key')}>`. */
+  register: (key: string) => (e: LayoutChangeEvent) => void;
+  /** Scroll the tracked ScrollView to the card registered under `key`. */
+  jumpTo: (key: string) => void;
+};
+
+/**
+ * Tracks the y-offset of named sections inside a ScrollView so the FAB drawer
+ * can scroll straight to one. Offsets come from `onLayout`, so they stay correct
+ * as cards grow and shrink with the day's data.
+ */
+export function useSectionJump(scrollRef: React.RefObject<ScrollView | null>): SectionJump {
+  const offsets = useRef<Record<string, number>>({});
+
+  const register = useCallback(
+    (key: string) => (e: LayoutChangeEvent) => {
+      offsets.current[key] = e.nativeEvent.layout.y;
+    },
+    []
+  );
+
+  const jumpTo = useCallback(
+    (key: string) => {
+      const y = offsets.current[key];
+      if (y == null) return;
+      // Small negative offset so the card's top edge isn't flush with the status bar.
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - spacing.sm), animated: true });
+    },
+    [scrollRef]
+  );
+
+  return { register, jumpTo };
+}
+
+export type DrawerAction = {
+  key: string;
+  label: string;
+  hint?: string;
+  icon?: React.ReactNode;
+  onPress: () => void;
+};
+
+export type ActionDrawerProps = {
+  visible: boolean;
+  onClose: () => void;
+  title?: string;
+  actions: DrawerAction[];
+};
+
+/**
+ * Bottom drawer of quick actions, opened by the Fab. Each row closes the drawer
+ * before running its handler so a scroll-to-section lands on a settled layout.
+ */
+export function ActionDrawer({ visible, onClose, title = 'Quick log', actions }: ActionDrawerProps) {
+  return (
+    <Sheet visible={visible} onClose={onClose} title={title}>
+      <View style={styles.drawerList}>
+        {actions.map((a) => (
+          <Pressable
+            key={a.key}
+            accessibilityRole="button"
+            accessibilityLabel={a.label}
+            onPress={() => {
+              onClose();
+              a.onPress();
+            }}
+            style={({ pressed }) => [styles.drawerRow, pressed && styles.drawerRowPressed]}
+          >
+            <View style={styles.drawerIcon}>{a.icon}</View>
+            <View style={styles.drawerBody}>
+              <Text style={styles.drawerLabel} numberOfLines={1}>
+                {a.label}
+              </Text>
+              {!!a.hint && (
+                <Text style={styles.drawerHint} numberOfLines={1}>
+                  {a.hint}
+                </Text>
+              )}
+            </View>
+          </Pressable>
+        ))}
+      </View>
+    </Sheet>
   );
 }
 
@@ -836,8 +1031,16 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   inputError: { color: colors.blood, fontSize: 12.5, marginTop: spacing.xs },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md },
-  sectionHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  sectionHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1, minWidth: 0 },
+  sectionHeadTitle: { flexShrink: 1 },
+  sectionHeadAside: { flexShrink: 0, alignItems: 'flex-end' },
   tickBox: { borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   stepperBtn: {
@@ -867,7 +1070,8 @@ const styles = StyleSheet.create({
   stampText: { fontSize: 12, fontWeight: '600', color: colors.ash },
   stampGold: { backgroundColor: colors.goldSoft },
   stampGoldText: { color: colors.goldhi },
-  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(28,25,18,0.35)', justifyContent: 'flex-end' },
+  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
+  sheetBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(28,25,18,0.35)' },
   sheetPanel: {
     backgroundColor: colors.panel,
     borderTopLeftRadius: 20,
@@ -877,6 +1081,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.lg,
     maxHeight: '86%',
   },
+  sheetScroll: { flexGrow: 0 },
+  sheetScrollContent: { paddingBottom: spacing.xs },
   sheetHandle: {
     alignSelf: 'center',
     width: 36,
@@ -899,7 +1105,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    bottom: spacing.xxxl,
     alignItems: 'center',
     gap: spacing.sm,
   },
@@ -915,4 +1120,45 @@ const styles = StyleSheet.create({
   toastText: { color: '#fbf9f5', fontSize: 13.5, fontWeight: '600' },
   screen: { flex: 1, backgroundColor: colors.void },
   screenContent: { padding: spacing.lg, gap: spacing.lg, flexGrow: 1 },
+  fab: {
+    position: 'absolute',
+    right: spacing.lg,
+    bottom: spacing.lg,
+    width: FAB_SIZE,
+    height: FAB_SIZE,
+    borderRadius: FAB_SIZE / 2,
+    backgroundColor: colors.inkbtn,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#1c1912',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  fabPressed: { opacity: 0.88, transform: [{ scale: 0.96 }] },
+  drawerList: { gap: spacing.xs, paddingBottom: spacing.sm },
+  drawerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: MIN_TAP + 6,
+    borderRadius: radii.card,
+    paddingHorizontal: spacing.sm,
+  },
+  drawerRowPressed: { backgroundColor: colors.well },
+  drawerIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radii.sm + 2,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.well,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  drawerBody: { flex: 1, minWidth: 0 },
+  drawerLabel: { fontSize: 14.5, fontWeight: '600', color: colors.cream },
+  drawerHint: { marginTop: 1, fontSize: 11.5, color: colors.faint },
 });

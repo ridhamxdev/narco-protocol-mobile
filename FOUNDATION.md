@@ -176,16 +176,53 @@ from inside `app/(tabs)/`).
 - **`ToastProvider`** / **`useToast`** — mount `ToastProvider` once (already
   done in `app/_layout.tsx`, inside `AuthProvider`). `const { show } = useToast(); show('Saved', 'success')`
   — `type` is `'default'|'success'|'error'`, auto-dismisses after 3s.
-- **`ScreenScroll`** — `{ children, refreshing?, onRefresh?, contentContainerStyle?, edges?=['top'] }`.
+- **`ScreenScroll`** — `{ children, refreshing?, onRefresh?, contentContainerStyle?, edges?=['top'], scrollRef?, hasFab? }`.
   `SafeAreaView` + `ScrollView` shell with `RefreshControl` wired up when
   `onRefresh` is passed. Use this as the outermost element of every tab
   screen body (see `app/(tabs)/index.tsx` for the reference wiring with
-  `useApi`).
+  `useApi`). Pass `hasFab` to reserve bottom padding so the last card clears
+  a floating action button, and `scrollRef` to drive `useSectionJump`.
+- **`Fab`** — `{ onPress, icon?, accessibilityLabel?, active?, style? }`.
+  Circular floating action button pinned bottom-right. Render it as a
+  **sibling** of `ScreenScroll` inside a `flex: 1` `View`, never as a child —
+  otherwise it scrolls with the content:
+  ```tsx
+  <View style={{ flex: 1 }}>
+    <ScreenScroll scrollRef={scrollRef} hasFab>…</ScreenScroll>
+    <Fab active={open} onPress={() => setOpen(true)} />
+    <ActionDrawer visible={open} onClose={() => setOpen(false)} actions={actions} />
+  </View>
+  ```
+  `active` rotates the default Plus icon 45° so it reads as a close affordance.
+- **`ActionDrawer`** — `{ visible, onClose, title?='Quick log', actions: DrawerAction[] }`.
+  Bottom drawer of quick actions opened by the `Fab`. Each
+  `DrawerAction` is `{ key, label, hint?, icon?, onPress }`; rows close the
+  drawer before running `onPress`, so a scroll lands on a settled layout.
+- **`useSectionJump(scrollRef)`** — returns `{ register, jumpTo }`. Wrap each
+  jumpable card in `<View onLayout={register('game')}>` and call
+  `jumpTo('game')` from a drawer action. Offsets are re-read on every layout
+  pass, so they stay right as cards grow and shrink with the day's data.
 
 All animated primitives (`TickBox`, `VaultRow`, `NumberTicker`, `Skeleton`,
-`Sheet`) check `AccessibilityInfo.isReduceMotionEnabled()` internally and
-jump straight to the end state when Reduce Motion is on — no extra work
+`Sheet`, `Fab`) check `AccessibilityInfo.isReduceMotionEnabled()` internally
+and jump straight to the end state when Reduce Motion is on — no extra work
 needed in screens.
+
+### Layout rules (learned the hard way)
+
+React Native defaults every flex child to **`flexShrink: 0`** — unlike the web.
+A row of `<Text>` siblings therefore does not shrink to fit; the overflowing
+child is pushed past its parent's edge and reads as two elements overlapping.
+When building a row:
+
+- give the flexible element `flex: 1` **and** `minWidth: 0`;
+- give every fixed element `flexShrink: 0`;
+- add `numberOfLines` to any text that must stay on one line.
+
+Never nest a **larger** `fontSize` inside a smaller `<Text>` — it inflates the
+parent's line box and shifts the baseline on Android (the text visibly rides
+upward). Use two siblings in a `flexDirection: 'row', alignItems: 'baseline'`
+view instead; `SectionHead` and the Calendar percentage aside both do this.
 
 ## components/charts.tsx
 

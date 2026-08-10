@@ -3,8 +3,8 @@
  * Today is editable (reuses the shared editors); past days are a locked,
  * read-only record. Mirrors narco-protocol's web calendar page.
  */
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   Briefcase,
   CalendarDays,
@@ -22,7 +22,20 @@ import {
   Phone,
   Utensils,
 } from 'lucide-react-native';
-import { Card, Chip, ScreenScroll, SectionHead, Skeleton, StatRow, VaultRow, Button } from '../../components/ui';
+import {
+  ActionDrawer,
+  Button,
+  Card,
+  Chip,
+  DrawerAction,
+  Fab,
+  ScreenScroll,
+  SectionHead,
+  Skeleton,
+  StatRow,
+  VaultRow,
+  useSectionJump,
+} from '../../components/ui';
 import { rampColor } from '../../components/charts';
 import { fmtMin, TimeRangeTag } from '../../components/logging';
 import {
@@ -113,6 +126,12 @@ function shiftMonth(ym: string, delta: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+/** "2026-07" → "July 2026". */
+function monthLabel(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  return `${MONTHS[m - 1]} ${y}`;
+}
+
 function dowMon0(dateStr: string): number {
   const [y, m, d] = dateStr.split('-').map(Number);
   return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
@@ -141,6 +160,9 @@ export default function CalendarScreen() {
   const stats = useApi<StatsPayload>('/api/stats?days=180');
   const [ym, setYm] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const sections = useSectionJump(scrollRef);
 
   const { byDate, today } = useMemo(() => {
     const map: Record<string, StatsDay> = {};
@@ -155,32 +177,95 @@ export default function CalendarScreen() {
     }
   }, [today, ym]);
 
+  const currentYm = ym ?? (today ? today.slice(0, 7) : '');
+  const ready = !stats.error && (!stats.loading || !!stats.data);
+
+  const actions: DrawerAction[] = [
+    {
+      key: 'today',
+      label: 'Jump to today',
+      hint: today ? fmtDay(today) : 'the current day',
+      icon: <CalendarDays size={17} color={colors.golddeep} />,
+      onPress: () => {
+        if (!today) return;
+        setYm(today.slice(0, 7));
+        setSelected(today);
+        sections.jumpTo('day');
+      },
+    },
+    {
+      key: 'day',
+      label: 'Open the day panel',
+      hint: selected ? fmtDay(selected) : 'nothing selected',
+      icon: <ListChecks size={17} color={colors.golddeep} />,
+      onPress: () => sections.jumpTo('day'),
+    },
+    {
+      key: 'prev',
+      label: 'Previous month',
+      hint: currentYm ? monthLabel(shiftMonth(currentYm, -1)) : undefined,
+      icon: <ChevronLeft size={17} color={colors.golddeep} />,
+      onPress: () => {
+        if (currentYm) setYm(shiftMonth(currentYm, -1));
+        sections.jumpTo('grid');
+      },
+    },
+    {
+      key: 'next',
+      label: 'Next month',
+      hint: currentYm ? monthLabel(shiftMonth(currentYm, 1)) : undefined,
+      icon: <ChevronRight size={17} color={colors.golddeep} />,
+      onPress: () => {
+        if (currentYm) setYm(shiftMonth(currentYm, 1));
+        sections.jumpTo('grid');
+      },
+    },
+  ];
+
   return (
-    <ScreenScroll refreshing={stats.refreshing} onRefresh={stats.refresh}>
-      {stats.loading && !stats.data ? (
-        <CalendarSkeleton />
-      ) : stats.error ? (
-        <Card>
-          <Text style={styles.errorText}>{stats.error}</Text>
-          <Button variant="line" onPress={stats.refresh} style={styles.retryBtn}>
-            Try again
-          </Button>
-        </Card>
-      ) : (
+    <View style={styles.screenRoot}>
+      <ScreenScroll refreshing={stats.refreshing} onRefresh={stats.refresh} scrollRef={scrollRef} hasFab={ready}>
+        {stats.loading && !stats.data ? (
+          <CalendarSkeleton />
+        ) : stats.error ? (
+          <Card>
+            <Text style={styles.errorText}>{stats.error}</Text>
+            <Button variant="line" onPress={stats.refresh} style={styles.retryBtn}>
+              Try again
+            </Button>
+          </Card>
+        ) : (
+          <>
+            <View onLayout={sections.register('grid')}>
+              <MonthGrid
+                byDate={byDate}
+                today={today}
+                hasData={(stats.data?.days ?? []).length > 0}
+                ym={currentYm}
+                setYm={setYm}
+                selected={selected}
+                setSelected={setSelected}
+              />
+            </View>
+            <View onLayout={sections.register('day')}>
+              <DayPanel date={selected} onChanged={stats.refresh} />
+            </View>
+          </>
+        )}
+      </ScreenScroll>
+
+      {ready && (
         <>
-          <MonthGrid
-            byDate={byDate}
-            today={today}
-            hasData={(stats.data?.days ?? []).length > 0}
-            ym={ym ?? (today ? today.slice(0, 7) : '')}
-            setYm={setYm}
-            selected={selected}
-            setSelected={setSelected}
+          <Fab active={drawerOpen} onPress={() => setDrawerOpen(true)} accessibilityLabel="Calendar actions" />
+          <ActionDrawer
+            visible={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            title="Calendar"
+            actions={actions}
           />
-          <DayPanel date={selected} onChanged={stats.refresh} />
         </>
       )}
-    </ScreenScroll>
+    </View>
   );
 }
 
@@ -317,6 +402,25 @@ function MonthGrid({
   );
 }
 
+/**
+ * "68% · 5/8" aside.
+ *
+ * The percentage used to be a 15px <Text> nested inside a 12.5px one, which
+ * blows up the parent's line box on Android and drags the whole aside upward
+ * out of alignment with the section title. Two siblings on a baseline-aligned
+ * row render identically on both platforms.
+ */
+function PctAside({ pct, done, total }: { pct: number; done: number; total: number }) {
+  return (
+    <View style={styles.pctAside}>
+      <Text style={[textStyles.displayNum, styles.asidePct]}>{pct}%</Text>
+      <Text style={styles.asideText}>
+        · {done}/{total}
+      </Text>
+    </View>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Day panel
 // ---------------------------------------------------------------------------
@@ -377,15 +481,7 @@ function EditableDay({ day, date, refresh }: { day: DayPayload; date: string; re
         <SectionHead
           icon={<CalendarDays size={14} color={colors.golddeep} />}
           title={`${fmtDay(day.date)} · today`}
-          aside={
-            day.total > 0 ? (
-              <Text style={styles.asideText}>
-                <Text style={[textStyles.displayNum, styles.asidePct]}>{day.pct}%</Text> · {day.done}/{day.total}
-              </Text>
-            ) : (
-              <Text style={styles.asideText}>nothing scheduled</Text>
-            )
-          }
+          aside={day.total > 0 ? <PctAside pct={day.pct} done={day.done} total={day.total} /> : <Text style={styles.asideText}>nothing scheduled</Text>}
         />
         {day.items.length > 0 && <VaultRow segments={day.items.map((i) => ({ done: i.done }))} />}
       </Card>
@@ -530,9 +626,7 @@ function ReadOnlyDay({ day }: { day: DayPayload }) {
             <View style={styles.lockAside}>
               <Lock size={12} color={colors.faint} />
               {day.total > 0 ? (
-                <Text style={styles.asideText}>
-                  <Text style={[textStyles.displayNum, styles.asidePct]}>{day.pct}%</Text> · {day.done}/{day.total}
-                </Text>
+                <PctAside pct={day.pct} done={day.done} total={day.total} />
               ) : (
                 <Text style={styles.asideText}>nothing scheduled</Text>
               )}
@@ -730,6 +824,7 @@ function ReadOnlyDay({ day }: { day: DayPayload }) {
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
+  screenRoot: { flex: 1, backgroundColor: colors.void },
   errorText: { fontSize: 13, color: colors.blood, textAlign: 'center', ...textStyles.monoData },
   retryBtn: { marginTop: spacing.md },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md },
@@ -775,6 +870,7 @@ const styles = StyleSheet.create({
   legendCopy: { marginTop: spacing.sm, fontSize: 11.5, color: colors.faint },
   asideText: { fontSize: 12.5, fontWeight: '600', color: colors.ash, ...textStyles.monoData },
   asidePct: { fontSize: 15, color: colors.cream },
+  pctAside: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.xs },
   cleanAside: { fontSize: 12.5, fontWeight: '700', color: colors.goldhi },
   lockAside: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   lockNoteRow: { marginTop: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
@@ -787,7 +883,15 @@ const styles = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.gold },
   appCompany: { fontSize: 12.5, fontWeight: '600', color: colors.cream, flexShrink: 1 },
   appRole: { fontSize: 12.5, color: colors.faint, flexShrink: 1 },
-  appStatus: { marginLeft: 'auto', fontSize: 11, fontWeight: '600', color: colors.ash, textTransform: 'capitalize' },
+  appStatus: {
+    marginLeft: 'auto',
+    flexShrink: 0,
+    paddingLeft: spacing.sm,
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.ash,
+    textTransform: 'capitalize',
+  },
   mealStack: { gap: spacing.sm },
   nutritionSummary: { marginTop: spacing.md, fontSize: 11.5, color: colors.ash, ...textStyles.monoData },
   protoRow: {
@@ -819,8 +923,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   protoBadgeDone: { borderColor: colors.gold, backgroundColor: colors.goldSoft },
-  protoLabel: { flex: 1, fontSize: 13.5, fontWeight: '500', color: colors.cream },
-  protoValue: { fontSize: 11.5, color: colors.ash, ...textStyles.monoData },
+  protoLabel: { flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: '500', color: colors.cream },
+  protoValue: { flexShrink: 0, fontSize: 11.5, color: colors.ash, ...textStyles.monoData },
   struck: { color: colors.faint, textDecorationLine: 'line-through' },
   targetRow: {
     flexDirection: 'row',
@@ -835,9 +939,9 @@ const styles = StyleSheet.create({
   targetTitle: { fontSize: 13, color: colors.cream },
   taskTag: { marginTop: 4 },
   mealRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  mealRowLabel: { width: 68, fontSize: 12.5, fontWeight: '600', color: colors.cream },
-  mealRowItems: { flex: 1, fontSize: 12.5, color: colors.ash },
-  mealRowTag: { fontSize: 11, fontWeight: '600' },
+  mealRowLabel: { width: 68, flexShrink: 0, fontSize: 12.5, fontWeight: '600', color: colors.cream },
+  mealRowItems: { flex: 1, minWidth: 0, fontSize: 12.5, color: colors.ash },
+  mealRowTag: { flexShrink: 0, fontSize: 11, fontWeight: '600' },
   mealTagClean: { color: colors.goldhi },
   mealTagOily: { color: colors.blood },
   gymTitle: { fontSize: 13, fontWeight: '500', color: colors.cream, textTransform: 'capitalize' },
@@ -847,6 +951,6 @@ const styles = StyleSheet.create({
   smokeReadNum: { fontSize: 26 },
   smokeReadLabel: { fontSize: 13, fontWeight: '600', color: colors.ash },
   callRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  callText: { flex: 1, fontSize: 13, color: colors.cream },
-  callStatus: { fontSize: 11, fontWeight: '600' },
+  callText: { flex: 1, minWidth: 0, fontSize: 13, color: colors.cream },
+  callStatus: { flexShrink: 0, fontSize: 11, fontWeight: '600' },
 });

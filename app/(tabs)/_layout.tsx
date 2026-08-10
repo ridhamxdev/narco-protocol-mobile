@@ -4,10 +4,16 @@
  */
 import React from 'react';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Crosshair, CalendarDays, Briefcase, TrendingUp, Settings2 } from 'lucide-react-native';
-import { colors, spacing } from '../../theme/tokens';
+import { colors, spacing, TAB_BAR_BASE } from '../../theme/tokens';
 
 export default function TabsLayout() {
+  // The bar has to grow by the bottom inset, otherwise the home indicator /
+  // gesture pill sits on top of the labels on modern iOS and Android devices.
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(spacing.sm, insets.bottom);
+
   return (
     <Tabs
       screenOptions={{
@@ -18,9 +24,9 @@ export default function TabsLayout() {
           backgroundColor: colors.panel,
           borderTopColor: colors.line,
           borderTopWidth: 1,
-          height: 58 + spacing.sm,
+          height: TAB_BAR_BASE + bottomPad,
           paddingTop: spacing.xs,
-          paddingBottom: spacing.sm,
+          paddingBottom: bottomPad,
         },
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
       }}

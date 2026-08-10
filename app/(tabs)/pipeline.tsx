@@ -84,6 +84,7 @@ export default function PipelineScreen() {
   const shown = filter === 'all' ? sorted : sorted.filter((a) => a.status === filter);
 
   return (
+    <View style={styles.screenRoot}>
     <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
       <Card>
         <SectionHead
@@ -91,14 +92,16 @@ export default function PipelineScreen() {
           title="Pipeline"
           aside={<Text style={styles.totalText}>{apps.length} total</Text>}
         />
+        {/* Six tiles so the 3-column grid fills two even rows instead of leaving a ragged one. */}
         <StatRow
           columns={3}
           items={[
+            { label: 'Applied', value: counts.applied ?? 0 },
             { label: 'Replied', value: counts.replied ?? 0 },
             { label: 'Interview', value: counts.interview ?? 0, accent: 'gold' },
             { label: 'Offers', value: counts.offer ?? 0, accent: 'gold' },
             { label: 'Rejected', value: counts.rejected ?? 0, accent: 'blood' },
-            { label: 'Applied', value: counts.applied ?? 0 },
+            { label: 'Total', value: apps.length },
           ]}
         />
         <Button
@@ -147,24 +150,31 @@ export default function PipelineScreen() {
         )}
       </Card>
 
-      <AppSheet
-        visible={adding}
-        onClose={() => setAdding(false)}
-        onSaved={() => {
-          setAdding(false);
-          refresh();
-        }}
-      />
-      <StatusSheet
-        app={editingApp}
-        visible={!!editingApp}
-        onClose={() => setEditingApp(null)}
-        onSaved={() => {
-          setEditingApp(null);
-          refresh();
-        }}
-      />
     </ScreenScroll>
+
+    {/*
+      Sheets are siblings of the ScrollView, not children — as content-container
+      children their zero-height modal hosts still consumed a `gap` each, adding
+      phantom space under the list.
+    */}
+    <AppSheet
+      visible={adding}
+      onClose={() => setAdding(false)}
+      onSaved={() => {
+        setAdding(false);
+        refresh();
+      }}
+    />
+    <StatusSheet
+      app={editingApp}
+      visible={!!editingApp}
+      onClose={() => setEditingApp(null)}
+      onSaved={() => {
+        setEditingApp(null);
+        refresh();
+      }}
+    />
+    </View>
   );
 }
 
@@ -301,6 +311,7 @@ function StatusSheet({
 }
 
 const styles = StyleSheet.create({
+  screenRoot: { flex: 1, backgroundColor: colors.void },
   totalText: { fontSize: 12.5, color: colors.faint, fontWeight: '600' },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   filterCount: { color: colors.faint },
@@ -309,6 +320,7 @@ const styles = StyleSheet.create({
   company: { fontSize: 14.5, fontWeight: '700', color: colors.cream },
   meta: { fontSize: 12, color: colors.ash, marginTop: 2 },
   statusPill: {
+    flexShrink: 0,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: 999,
