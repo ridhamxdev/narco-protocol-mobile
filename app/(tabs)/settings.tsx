@@ -20,6 +20,8 @@ import {
   Settings2,
   ChevronDown,
   Check,
+  DownloadCloud,
+  RefreshCw,
 } from 'lucide-react-native';
 import {
   ScreenHeader,
@@ -37,6 +39,7 @@ import {
   Skeleton,
   useToast,
 } from '../../components/ui';
+import * as Updates from 'expo-updates';
 import { Reveal } from '../../components/motion';
 import { apiSend, useApi, useAuth } from '../../lib/api';
 import { colors, spacing, textStyles } from '../../theme/tokens';
@@ -144,6 +147,7 @@ export default function SettingsScreen() {
             <HabitsCard key="habits" data={data} refresh={refresh} />,
             <MailCard key="mail" data={data} refresh={refresh} />,
             <SeasonCard key="season" data={data} refresh={refresh} />,
+            <UpdatesCard key="updates" />,
             <SessionCard key="session" data={data} />,
           ].map((card, i) => (
             <Reveal key={card.key} index={i}>
@@ -713,6 +717,98 @@ function SessionCard({ data }: { data: SettingsPayload }) {
       >
         Sign out
       </Button>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// UpdatesCard — EAS Update status + manual apply
+// ---------------------------------------------------------------------------
+
+/**
+ * Over-the-air updates.
+ *
+ * expo-updates already checks on every cold start and applies on the *next*
+ * launch, so this card isn't required for updates to work — it exists so you
+ * can tell whether one actually landed, and skip the wait for a second launch.
+ *
+ * `Updates.isEnabled` is false in Expo Go and in dev builds, where the bundle
+ * comes from Metro instead. The card says so rather than offering dead buttons.
+ */
+function UpdatesCard() {
+  const { show } = useToast();
+  const { currentlyRunning, isUpdateAvailable, isUpdatePending, isChecking, isDownloading } = Updates.useUpdates();
+  const [busy, setBusy] = useState(false);
+
+  const enabled = Updates.isEnabled;
+  const running = currentlyRunning.isEmbeddedLaunch
+    ? 'the build itself'
+    : `update ${(currentlyRunning.updateId ?? '').slice(0, 8) || 'unknown'}`;
+
+  async function check() {
+    setBusy(true);
+    try {
+      const res = await Updates.checkForUpdateAsync();
+      if (!res.isAvailable) {
+        show('Already on the latest — nothing to fetch.', 'success');
+        return;
+      }
+      await Updates.fetchUpdateAsync();
+      show('Update downloaded. Restart to apply.', 'success');
+    } catch (e) {
+      show(e instanceof Error ? e.message : 'Could not check for updates', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyNow() {
+    try {
+      await Updates.reloadAsync();
+    } catch (e) {
+      show(e instanceof Error ? e.message : 'Could not restart', 'error');
+    }
+  }
+
+  return (
+    <Card>
+      <SectionHead
+        icon={<DownloadCloud size={14} color={colors.golddeep} />}
+        title="App updates"
+        aside={<Text style={styles.ruleHint}>{currentlyRunning.channel ?? 'no channel'}</Text>}
+      />
+
+      {!enabled ? (
+        <Text style={styles.ruleHint}>
+          Over-the-air updates are off in Expo Go and development builds — the bundle is served by Metro. They apply
+          to preview and production builds.
+        </Text>
+      ) : (
+        <>
+          <Text style={styles.sessionText}>
+            Running <Text style={styles.sessionEmail}>{running}</Text>
+          </Text>
+          <Text style={styles.ruleHint}>
+            Runtime {currentlyRunning.runtimeVersion ?? '—'} · checks automatically on every cold start.
+          </Text>
+
+          {isUpdatePending ? (
+            <Button variant="gold" onPress={applyNow} style={{ marginTop: spacing.lg }}>
+              Restart to apply update
+            </Button>
+          ) : (
+            <Button
+              variant="line"
+              onPress={check}
+              loading={busy || isChecking || isDownloading}
+              icon={<RefreshCw size={16} color={colors.cream} />}
+              style={{ marginTop: spacing.lg }}
+            >
+              {isUpdateAvailable ? 'Download update' : 'Check for updates'}
+            </Button>
+          )}
+        </>
+      )}
     </Card>
   );
 }

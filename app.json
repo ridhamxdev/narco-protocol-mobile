@@ -8,7 +8,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#f7f5f1",
-    "owner": "ridhamdev3",
+    "owner": "ridhamdev3s-organization",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "cloud.ridhamgoyal.narcoprotocol",
@@ -49,8 +49,14 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "16a14b62-27e9-4ac3-89ad-d59b779fbc64"
+        "projectId": "22ead4c0-ea6a-4c6c-82ca-7320a82c4362"
       }
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/22ead4c0-ea6a-4c6c-82ca-7320a82c4362"
     }
   }
 }
