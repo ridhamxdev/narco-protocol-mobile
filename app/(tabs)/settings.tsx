@@ -3,8 +3,8 @@
  * GET/PUT /api/settings, PATCH/POST/DELETE /api/habits, POST /api/settings/reset,
  * POST /api/settings/test-email, useAuth().signOut(). See SPEC.md "Settings".
  */
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   UserRound,
   Scale,
@@ -22,6 +22,7 @@ import {
   Check,
 } from 'lucide-react-native';
 import {
+  ScreenHeader,
   ScreenScroll,
   Card,
   SectionHead,
@@ -36,6 +37,7 @@ import {
   Skeleton,
   useToast,
 } from '../../components/ui';
+import { Reveal } from '../../components/motion';
 import { apiSend, useApi, useAuth } from '../../lib/api';
 import { colors, spacing, textStyles } from '../../theme/tokens';
 
@@ -111,34 +113,46 @@ function useSettingsSaver(refresh: () => Promise<void>) {
 
 export default function SettingsScreen() {
   const { data, error, loading, refreshing, refresh } = useApi<SettingsPayload>('/api/settings');
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   return (
-    <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
-      {loading ? (
-        <>
-          <Skeleton height={180} />
-          <Skeleton height={280} />
-          <Skeleton height={200} />
-        </>
-      ) : !data ? (
-        <Card>
-          <EmptyState
-            icon={<Settings2 size={28} color={colors.golddeep} />}
-            title="Couldn't load settings"
-            subtitle={error ?? undefined}
-          />
-        </Card>
-      ) : (
-        <>
-          <IdentityCard data={data} refresh={refresh} />
-          <RulesCard data={data} refresh={refresh} />
-          <HabitsCard data={data} refresh={refresh} />
-          <MailCard data={data} refresh={refresh} />
-          <SeasonCard data={data} refresh={refresh} />
-          <SessionCard data={data} />
-        </>
-      )}
-    </ScreenScroll>
+    <View style={styles.screenRoot}>
+      <ScreenHeader
+        title="Settings"
+        eyebrow={data?.user?.name ? data.user.name : 'The rules'}
+        scrollY={scrollY}
+      />
+      <ScreenScroll refreshing={refreshing} onRefresh={refresh} scrollY={scrollY} edges={[]}>
+        {loading ? (
+          <>
+            <Skeleton height={180} />
+            <Skeleton height={280} />
+            <Skeleton height={200} />
+          </>
+        ) : !data ? (
+          <Card>
+            <EmptyState
+              icon={<Settings2 size={28} color={colors.golddeep} />}
+              title="Couldn't load settings"
+              subtitle={error ?? undefined}
+            />
+          </Card>
+        ) : (
+          [
+            <IdentityCard key="identity" data={data} refresh={refresh} />,
+            <RulesCard key="rules" data={data} refresh={refresh} />,
+            <HabitsCard key="habits" data={data} refresh={refresh} />,
+            <MailCard key="mail" data={data} refresh={refresh} />,
+            <SeasonCard key="season" data={data} refresh={refresh} />,
+            <SessionCard key="session" data={data} />,
+          ].map((card, i) => (
+            <Reveal key={card.key} index={i}>
+              {card}
+            </Reveal>
+          ))
+        )}
+      </ScreenScroll>
+    </View>
   );
 }
 
@@ -708,6 +722,7 @@ function SessionCard({ data }: { data: SettingsPayload }) {
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
+  screenRoot: { flex: 1, backgroundColor: colors.void },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   ruleLabel: { fontSize: 13.5, fontWeight: '600', color: colors.cream },
   ruleHint: { fontSize: 11.5, color: colors.faint, marginTop: 2, lineHeight: 16 },

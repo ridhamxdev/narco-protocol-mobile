@@ -3,8 +3,8 @@
  * from GET /api/stats?days=. Built against FOUNDATION.md primitives only;
  * mirrors the web app's app/(protocol)/progress/page.jsx 1:1 in structure.
  */
-import React, { useMemo, useState } from 'react';
-import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Animated, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import {
   BarChart3,
   BookOpen,
@@ -19,7 +19,8 @@ import {
   TrendingUp,
   Utensils,
 } from 'lucide-react-native';
-import { ScreenScroll, Card, Chip, EmptyState, SectionHead, Skeleton, StatRow, Button } from '../../components/ui';
+import { ScreenHeader, ScreenScroll, Card, Chip, EmptyState, SectionHead, Skeleton, StatRow, Button } from '../../components/ui';
+import { Ring } from '../../components/motion';
 import { Bars, DotStrip, Heatmap, LineArea } from '../../components/charts';
 import { fmtMin } from '../../components/logging';
 import { colors, spacing, textStyles } from '../../theme/tokens';
@@ -98,6 +99,7 @@ export default function ProgressScreen() {
   const [range, setRange] = useState<(typeof RANGES)[number]>(90);
   const [metric, setMetric] = useState<'kcal' | 'protein' | 'carbs' | 'fat'>('kcal');
   const { data, error, loading, refreshing, refresh } = useApi<StatsPayload>(`/api/stats?days=${range}`);
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   const days = data?.days ?? [];
   const daily = days.length <= 35;
@@ -156,34 +158,59 @@ export default function ProgressScreen() {
     }
   }
 
+  // One header across all three branches, so the screen never pops between
+  // loading, error and loaded states.
+  const header = (
+    <ScreenHeader
+      title="Progress"
+      eyebrow={`Last ${range} days`}
+      scrollY={scrollY}
+      right={
+        data ? (
+          <Ring pct={data.streaks?.[0]?.current && data.streaks[0].best ? Math.round((100 * data.streaks[0].current) / data.streaks[0].best) : 0} size={38}>
+            <Text style={styles.ringLabel}>{data.streaks?.[0]?.current ?? 0}</Text>
+          </Ring>
+        ) : undefined
+      }
+    />
+  );
+
   if (loading && !data) {
     return (
-      <ScreenScroll>
-        <Skeleton height={36} />
-        <Skeleton height={180} />
-        <Skeleton height={140} />
-        <Skeleton height={140} />
-      </ScreenScroll>
+      <View style={styles.screenRoot}>
+        {header}
+        <ScreenScroll edges={[]} scrollY={scrollY}>
+          <Skeleton height={36} />
+          <Skeleton height={180} />
+          <Skeleton height={140} />
+          <Skeleton height={140} />
+        </ScreenScroll>
+      </View>
     );
   }
 
   if (error && !data) {
     return (
-      <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
-        <Card style={{ alignItems: 'center' }}>
-          <EmptyState icon={<BarChart3 size={28} color={colors.golddeep} />} title="Couldn't load progress" subtitle={error} />
-          <Button variant="line" onPress={refresh} style={{ marginTop: spacing.md }}>
-            Try again
-          </Button>
-        </Card>
-      </ScreenScroll>
+      <View style={styles.screenRoot}>
+        {header}
+        <ScreenScroll refreshing={refreshing} onRefresh={refresh} edges={[]} scrollY={scrollY}>
+          <Card style={{ alignItems: 'center' }}>
+            <EmptyState icon={<BarChart3 size={28} color={colors.golddeep} />} title="Couldn't load progress" subtitle={error} />
+            <Button variant="line" onPress={refresh} style={{ marginTop: spacing.md }}>
+              Try again
+            </Button>
+          </Card>
+        </ScreenScroll>
+      </View>
     );
   }
 
   if (!data) return null;
 
   return (
-    <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
+    <View style={styles.screenRoot}>
+    {header}
+    <ScreenScroll refreshing={refreshing} onRefresh={refresh} edges={[]} scrollY={scrollY}>
       {/* range selector + export */}
       <View style={styles.rangeRow}>
         {RANGES.map((r) => (
@@ -389,6 +416,7 @@ export default function ProgressScreen() {
         <DataTable days={days} trackSmoking={trackSmoking} gameLimit={data.game.limit} />
       </Card>
     </ScreenScroll>
+    </View>
   );
 }
 
@@ -508,6 +536,8 @@ function Cell({ w, last, children }: { w: number; last?: boolean; children: Reac
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
+  screenRoot: { flex: 1, backgroundColor: colors.void },
+  ringLabel: { fontSize: 11, fontWeight: '800', color: colors.cream, ...textStyles.monoData },
   rangeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
   exportChip: { marginLeft: 'auto' },
   aside: { fontSize: 12, color: colors.faint },

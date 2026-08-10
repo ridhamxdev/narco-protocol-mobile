@@ -182,6 +182,17 @@ from inside `app/(tabs)/`).
   screen body (see `app/(tabs)/index.tsx` for the reference wiring with
   `useApi`). Pass `hasFab` to reserve bottom padding so the last card clears
   a floating action button, and `scrollRef` to drive `useSectionJump`.
+- **`ScreenHeader`** — `{ title, eyebrow?, right?, scrollY? }`. The fixed header
+  every tab screen opens with. It owns the **top safe-area inset**, so the
+  screen's `ScreenScroll` must be given `edges={[]}` or the inset is applied
+  twice. Pass the same `scrollY` you gave `ScreenScroll` and the bottom hairline
+  fades in as content slides underneath.
+  ```tsx
+  const scrollY = useRef(new Animated.Value(0)).current;
+  <ScreenHeader title="Today" eyebrow={`Day ${dayNo} · ${fmtDay(date)}`} scrollY={scrollY}
+    right={<Ring pct={score.pct} size={38}><Text>{score.pct}</Text></Ring>} />
+  <ScreenScroll scrollY={scrollY} edges={[]}>…</ScreenScroll>
+  ```
 - **`Fab`** — `{ onPress, icon?, accessibilityLabel?, active?, style? }`.
   Circular floating action button pinned bottom-right. Render it as a
   **sibling** of `ScreenScroll` inside a `flex: 1` `View`, never as a child —
@@ -223,6 +234,44 @@ Never nest a **larger** `fontSize` inside a smaller `<Text>` — it inflates the
 parent's line box and shifts the baseline on Android (the text visibly rides
 upward). Use two siblings in a `flexDirection: 'row', alignItems: 'baseline'`
 view instead; `SectionHead` and the Calendar percentage aside both do this.
+
+## components/motion.tsx
+
+Everything that moves, so timing and easing stay coherent. Only `transform` and
+`opacity` are animated on the native driver (`Ring` is the one exception — SVG
+stroke, single small node). Entrances use ease-out; nothing animates in from
+`scale: 0`. Every component honours Reduce Motion.
+
+- **`hap`** — fire-and-forget haptics, safe on web/simulator. Four verbs, kept
+  deliberately narrow so taps don't all feel alike: `hap.tap()` (chips, drawer
+  rows, FAB), `hap.tick()` (closing a protocol item — firmer, it's a real
+  commit), `hap.success()` (perfect day only — reserved), `hap.warn()`.
+  `TickBox`, `Chip`, `Fab` and `ActionDrawer` already call these; screens
+  rarely need to.
+- **`Reveal`** — `{ children, index?, step?=45, style? }`. Fades and lifts its
+  child in on mount, offset by `index * step`. Runs **once per mount**, so a
+  pull-to-refresh never re-plays it. `<Reveal index={3}><Card>…</Card></Reveal>`
+- **`Ring`** — `{ pct, size?=34, stroke?=3.5, color?, trackColor?, children? }`.
+  Circular meter that sweeps from 12 o'clock. `children` renders centred.
+- **`Burst`** — `{ trigger: number }`. Radial particle burst anchored to its
+  parent's centre; increment `trigger` to fire. Reserved for 100% days — a rare
+  event is the one case that earns pure delight.
+- **`usePressScale()`** — returns `{ style, onPressIn, onPressOut }` for an
+  `Animated.View` that dips to 0.97 while pressed (spring, so an interrupted
+  press keeps its velocity).
+- **`useReduceMotion()`** — also re-exported from `components/ui`.
+
+## components/momentum.tsx
+
+- **`MomentumCard`** — `{ items, score, streak, preStart? }`. The "what is today
+  worth" card on Today. Tapping the open protocol items simulates closing them
+  and the projected score, meter and verdict update live.
+
+  Its stakes mirror `perfectStreak()` in the web app's `lib/logic.js` exactly —
+  **the streak counts perfect days only** (`total > 0 && pct === 100`), so a 99%
+  day is worth precisely as much to it as a 0% day, and a day in progress
+  doesn't break the chain until it rolls over below 100%. If that rule ever
+  changes server-side, change `Verdict` here too or the card starts lying.
 
 ## components/charts.tsx
 

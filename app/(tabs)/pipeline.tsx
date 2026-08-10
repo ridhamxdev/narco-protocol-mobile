@@ -3,10 +3,11 @@
  * GET /api/applications, POST /api/applications, PATCH/DELETE /api/applications/:id.
  * See SPEC.md "Pipeline".
  */
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Briefcase, Plus } from 'lucide-react-native';
 import {
+  ScreenHeader,
   ScreenScroll,
   Card,
   SectionHead,
@@ -20,6 +21,7 @@ import {
   Skeleton,
   useToast,
 } from '../../components/ui';
+import { Reveal, Ring } from '../../components/motion';
 import { apiSend, useApi } from '../../lib/api';
 import { colors, spacing, textStyles } from '../../theme/tokens';
 
@@ -68,6 +70,7 @@ export default function PipelineScreen() {
   const [filter, setFilter] = useState<'all' | AppStatus>('all');
   const [adding, setAdding] = useState(false);
   const [editingApp, setEditingApp] = useState<Application | null>(null);
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   const apps = useMemo(() => {
     if (!data) return [];
@@ -85,7 +88,18 @@ export default function PipelineScreen() {
 
   return (
     <View style={styles.screenRoot}>
-    <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
+    <ScreenHeader
+      title="Pipeline"
+      eyebrow={`${counts.interview ?? 0} interviewing · ${counts.offer ?? 0} offers`}
+      scrollY={scrollY}
+      right={
+        <Ring pct={apps.length ? Math.round((100 * ((counts.replied ?? 0) + (counts.interview ?? 0) + (counts.offer ?? 0))) / apps.length) : 0} size={38}>
+          <Text style={styles.ringLabel}>{apps.length}</Text>
+        </Ring>
+      }
+    />
+    <ScreenScroll refreshing={refreshing} onRefresh={refresh} scrollY={scrollY} edges={[]}>
+      <Reveal index={0}>
       <Card>
         <SectionHead
           icon={<Briefcase size={14} color={colors.golddeep} />}
@@ -113,7 +127,9 @@ export default function PipelineScreen() {
           Log application
         </Button>
       </Card>
+      </Reveal>
 
+      <Reveal index={1}>
       <View style={styles.filterRow}>
         {(['all', ...STATUSES] as const).map((s) => (
           <Chip key={s} active={filter === s} onPress={() => setFilter(s)}>
@@ -121,7 +137,9 @@ export default function PipelineScreen() {
           </Chip>
         ))}
       </View>
+      </Reveal>
 
+      <Reveal index={2}>
       <Card>
         {loading ? (
           <View style={{ gap: spacing.md }}>
@@ -149,6 +167,7 @@ export default function PipelineScreen() {
           </View>
         )}
       </Card>
+      </Reveal>
 
     </ScreenScroll>
 
@@ -312,6 +331,7 @@ function StatusSheet({
 
 const styles = StyleSheet.create({
   screenRoot: { flex: 1, backgroundColor: colors.void },
+  ringLabel: { fontSize: 11, fontWeight: '800', color: colors.cream, ...textStyles.monoData },
   totalText: { fontSize: 12.5, color: colors.faint, fontWeight: '600' },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   filterCount: { color: colors.faint },

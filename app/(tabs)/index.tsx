@@ -34,6 +34,7 @@ import {
   PhoneMissed,
   Plus,
   Utensils,
+  Zap,
 } from 'lucide-react-native';
 import {
   ActionDrawer,
@@ -44,6 +45,7 @@ import {
   Fab,
   Input,
   NumberTicker,
+  ScreenHeader,
   ScreenScroll,
   SectionHead,
   Skeleton,
@@ -53,6 +55,8 @@ import {
   useSectionJump,
   useToast,
 } from '../../components/ui';
+import { Reveal, Ring } from '../../components/motion';
+import { MomentumCard } from '../../components/momentum';
 import { fmtMin } from '../../components/logging';
 import {
   AppsQuickAdd,
@@ -137,11 +141,13 @@ function fmtDay(date: string): string {
 export default function TodayScreen() {
   const { data, error, loading, refreshing, refresh } = useApi<TodayPayload>('/api/today');
   const scrollRef = useRef<ScrollView>(null);
+  const scrollY = useRef(new Animated.Value(0)).current;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const sections = useSectionJump(scrollRef);
 
   const actions: DrawerAction[] = data
     ? [
+        { key: 'momentum', label: 'What today is worth', hint: `${data.score.pct}% · ${data.score.total - data.score.done} open`, icon: <Zap size={17} color={colors.golddeep} /> },
         { key: 'protocol', label: 'The protocol', hint: `${data.score.done}/${data.score.total} closed`, icon: <CircleCheck size={17} color={colors.golddeep} /> },
         { key: 'targets', label: 'Targets today', hint: `${data.tasks.filter((t) => t.done).length}/${data.tasks.length} done`, icon: <ListChecks size={17} color={colors.golddeep} /> },
         { key: 'apps', label: 'Log an application', hint: `${data.apps.count}/${data.apps.target} today`, icon: <Briefcase size={17} color={colors.golddeep} /> },
@@ -159,7 +165,26 @@ export default function TodayScreen() {
 
   return (
     <View style={styles.screenRoot}>
-      <ScreenScroll refreshing={refreshing} onRefresh={refresh} scrollRef={scrollRef} hasFab={!!data}>
+      <ScreenHeader
+        title="Today"
+        eyebrow={data ? `${data.preStart ? 'Day 0' : `Day ${data.dayNo}`} · ${fmtDay(data.date)}` : 'The protocol'}
+        scrollY={scrollY}
+        right={
+          data ? (
+            <Ring pct={data.score.pct} size={38} color={data.score.pct === 100 ? colors.goldhi : colors.gold}>
+              <Text style={styles.ringLabel}>{data.score.pct}</Text>
+            </Ring>
+          ) : undefined
+        }
+      />
+      <ScreenScroll
+        refreshing={refreshing}
+        onRefresh={refresh}
+        scrollRef={scrollRef}
+        hasFab={!!data}
+        scrollY={scrollY}
+        edges={[]}
+      >
         {loading ? (
           <LoadingSkeleton />
         ) : error ? (
@@ -230,9 +255,15 @@ function TodayBody({
 
   return (
     <>
-      <DayHeader data={data} />
+      <Reveal index={0}>
+        <DayHeader data={data} />
+      </Reveal>
 
-      <View onLayout={register('protocol')}>
+      <Section id="momentum" i={1} register={register}>
+        <MomentumCard items={data.items} score={data.score} streak={data.streak} preStart={data.preStart} />
+      </Section>
+
+      <Section id="protocol" i={2} register={register}>
         <Card>
           <SectionHead
             icon={<CircleCheck size={14} color={colors.golddeep} />}
@@ -245,9 +276,9 @@ function TodayBody({
           />
           <ChecklistEditor items={data.items} refresh={refresh} />
         </Card>
-      </View>
+      </Section>
 
-      <View onLayout={register('targets')}>
+      <Section id="targets" i={2} register={register}>
         <Card>
           <SectionHead
             icon={<ListChecks size={14} color={colors.golddeep} />}
@@ -262,9 +293,9 @@ function TodayBody({
           />
           <TargetsEditor tasks={data.tasks} refresh={refresh} />
         </Card>
-      </View>
+      </Section>
 
-      <View onLayout={register('apps')}>
+      <Section id="apps" i={3} register={register}>
         <Card>
           <SectionHead
             icon={<Briefcase size={14} color={colors.golddeep} />}
@@ -279,13 +310,13 @@ function TodayBody({
           />
           <AppsQuickAdd count={data.apps.count} target={data.apps.target} recent={data.apps.recent} refresh={refresh} />
         </Card>
-      </View>
+      </Section>
 
-      <View onLayout={register('calls')}>
+      <Section id="calls" i={4} register={register}>
         <CallsCard data={data} refresh={refresh} />
-      </View>
+      </Section>
 
-      <View onLayout={register('person')}>
+      <Section id="person" i={5} register={register}>
         <Card>
           <SectionHead
             icon={<Heart size={14} color={colors.golddeep} />}
@@ -294,9 +325,9 @@ function TodayBody({
           />
           <PeopleEditor entries={data.person.entries} defaultPerson={data.person.default} refresh={refresh} />
         </Card>
-      </View>
+      </Section>
 
-      <View onLayout={register('food')}>
+      <Section id="food" i={6} register={register}>
         <Card>
           <SectionHead
             icon={<Utensils size={14} color={colors.golddeep} />}
@@ -318,9 +349,9 @@ function TodayBody({
             </Text>
           )}
         </Card>
-      </View>
+      </Section>
 
-      <View onLayout={register('gym')}>
+      <Section id="gym" i={7} register={register}>
         <Card>
           <SectionHead
             icon={<Dumbbell size={14} color={colors.golddeep} />}
@@ -333,9 +364,9 @@ function TodayBody({
           />
           <GymEditor log={data.gym.today} refresh={refresh} />
         </Card>
-      </View>
+      </Section>
 
-      <View onLayout={register('game')}>
+      <Section id="game" i={8} register={register}>
         <Card>
           <SectionHead
             icon={<Gamepad2 size={14} color={colors.golddeep} />}
@@ -352,9 +383,9 @@ function TodayBody({
           />
           <GameEditor game={data.game} refresh={refresh} />
         </Card>
-      </View>
+      </Section>
 
-      <View onLayout={register('sleep')}>
+      <Section id="sleep" i={9} register={register}>
         <Card>
           <SectionHead
             icon={<MoonStar size={14} color={colors.golddeep} />}
@@ -364,10 +395,10 @@ function TodayBody({
           <SleepEditor log={data.sleep.today} target={data.sleep.target} refresh={refresh} />
           <Text style={styles.sleepFootnote}>Logging after midnight still counts for tonight — the day flips at 05:00.</Text>
         </Card>
-      </View>
+      </Section>
 
       {data.smoking?.track && (
-        <View onLayout={register('smoking')}>
+        <Section id="smoking" i={10} register={register}>
           <Card>
             <SectionHead
               icon={<Cigarette size={14} color={colors.golddeep} />}
@@ -382,9 +413,35 @@ function TodayBody({
             />
             <SmokingEditor count={data.smoking.count} refresh={refresh} />
           </Card>
-        </View>
+        </Section>
       )}
     </>
+  );
+}
+
+/**
+ * One card slot: registers its scroll offset for the FAB drawer and plays the
+ * staggered entrance.
+ *
+ * Order matters — the registering View must stay the direct child of the scroll
+ * content, because `onLayout.y` is measured against the immediate parent. Reveal
+ * lives *inside* it and only ever applies a transform, which never shifts layout.
+ */
+function Section({
+  id,
+  i,
+  register,
+  children,
+}: {
+  id: string;
+  i: number;
+  register: (key: string) => (e: LayoutChangeEvent) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <View onLayout={register(id)}>
+      <Reveal index={i}>{children}</Reveal>
+    </View>
   );
 }
 
@@ -612,6 +669,7 @@ function OverduePulse({ children, style }: { children: React.ReactNode; style?: 
 
 const styles = StyleSheet.create({
   screenRoot: { flex: 1, backgroundColor: colors.void },
+  ringLabel: { fontSize: 11, fontWeight: '800', color: colors.cream, ...textStyles.monoData },
   errorText: { fontSize: 13, color: colors.blood, textAlign: 'center', ...textStyles.monoData },
   retryBtn: { marginTop: spacing.md },
   headerCard: { paddingVertical: spacing.xl },

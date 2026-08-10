@@ -15,7 +15,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   Easing,
@@ -52,28 +51,9 @@ import {
   FAB_SIZE,
   FAB_SCROLL_CLEARANCE,
 } from '../theme/tokens';
+import { hap, useReduceMotion } from './motion';
 
-// ---------------------------------------------------------------------------
-// Reduce-motion helper — every animated primitive below checks this and, if
-// the user has "Reduce Motion" on, jumps straight to the end state.
-// ---------------------------------------------------------------------------
-
-function useReduceMotion(): boolean {
-  const [reduce, setReduce] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled?.()
-      .then((v) => mounted && setReduce(!!v))
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (v: boolean) => setReduce(!!v));
-    return () => {
-      mounted = false;
-      // @ts-ignore - RN <0.65 returns nothing, >=0.65 returns a subscription
-      sub?.remove?.();
-    };
-  }, []);
-  return reduce;
-}
+export { useReduceMotion };
 
 // ---------------------------------------------------------------------------
 // Card
@@ -173,11 +153,19 @@ export type ChipProps = Omit<PressableProps, 'style'> & {
 };
 
 /** Pill toggle/filter chip. `active` switches to the gold "on" state. */
-export function Chip({ children, active = false, icon, style, ...rest }: ChipProps) {
+export function Chip({ children, active = false, icon, style, onPress, ...rest }: ChipProps) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
+      onPress={
+        onPress
+          ? (e) => {
+              hap.tap();
+              onPress(e);
+            }
+          : undefined
+      }
       style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && { opacity: 0.75 }, style]}
       {...rest}
     >
@@ -300,7 +288,15 @@ export function TickBox({ checked, onPress, disabled, size = 26, style }: TickBo
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked, disabled }}
-      onPress={disabled ? undefined : onPress}
+      onPress={
+        disabled
+          ? undefined
+          : () => {
+              // Closing an item is the app's core commit — it gets the firmer tap.
+              hap.tick();
+              onPress?.();
+            }
+      }
       hitSlop={8}
       style={[{ width: Math.max(size, MIN_TAP), height: Math.max(size, MIN_TAP), alignItems: 'center', justifyContent: 'center' }, style]}
     >
@@ -805,6 +801,8 @@ export type ScreenScrollProps = {
   scrollRef?: React.RefObject<ScrollView | null>;
   /** Reserve bottom padding so the last card clears a floating action button. */
   hasFab?: boolean;
+  /** Animated value that tracks vertical scroll offset — feed it to ScreenHeader. */
+  scrollY?: Animated.Value;
 };
 
 /** SafeAreaView + ScrollView shell for every tab screen. Wire `refreshing`/`onRefresh` to useApi's refresh(). */
@@ -816,17 +814,26 @@ export function ScreenScroll({
   edges = ['top'],
   scrollRef,
   hasFab = false,
+  scrollY,
 }: ScreenScrollProps) {
+  // Animated.ScrollView + native-driven scroll events, so a header bound to
+  // `scrollY` reacts on the UI thread instead of round-tripping through JS.
+  const onScroll = scrollY
+    ? Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })
+    : undefined;
+
   return (
     <SafeAreaView style={styles.screen} edges={edges as any}>
-      <ScrollView
-        ref={scrollRef}
+      <Animated.ScrollView
+        ref={scrollRef as never}
         contentContainerStyle={[
           styles.screenContent,
           hasFab && { paddingBottom: FAB_SCROLL_CLEARANCE },
           contentContainerStyle,
         ]}
         keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={onScroll}
         refreshControl={
           onRefresh ? (
             <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />
@@ -834,8 +841,59 @@ export function ScreenScroll({
         }
       >
         {children}
-      </ScrollView>
+      </Animated.ScrollView>
     </SafeAreaView>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ScreenHeader
+// ---------------------------------------------------------------------------
+
+export type ScreenHeaderProps = {
+  title: string;
+  /** Small uppercase line above the title — the day, the month, the count. */
+  eyebrow?: string;
+  /** Right-hand slot: a Ring, a streak chip, a nav control. */
+  right?: React.ReactNode;
+  /** Pass ScreenScroll's `scrollY` to fade the hairline in as content moves under it. */
+  scrollY?: Animated.Value;
+};
+
+/**
+ * Fixed header for every tab screen. Owns the top safe-area inset, so the
+ * screen's ScreenScroll should be given `edges={[]}`.
+ *
+ * It does not collapse on scroll: the bar is only 56pt of content, and
+ * animating height would force the whole header off the native driver for a
+ * few reclaimed points. Instead the bottom hairline fades in once content
+ * slides underneath, which is the cue that actually communicates depth.
+ */
+export function ScreenHeader({ title, eyebrow, right, scrollY }: ScreenHeaderProps) {
+  const insets = useSafeAreaInsets();
+  // Held in a ref so an unbound header doesn't mint a fresh Animated.Value per render.
+  const fallback = useRef(new Animated.Value(0)).current;
+  const hairline = scrollY
+    ? scrollY.interpolate({ inputRange: [0, 24], outputRange: [0, 1], extrapolate: 'clamp' })
+    : fallback;
+
+  return (
+    <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+      <View style={styles.headerRow}>
+        <View style={styles.headerLeft}>
+          {!!eyebrow && (
+            <Text style={styles.headerEyebrow} numberOfLines={1}>
+              {eyebrow}
+            </Text>
+          )}
+          <Text style={[textStyles.displayNum, styles.headerTitle]} numberOfLines={1}>
+            {title}
+          </Text>
+        </View>
+        {!!right && <View style={styles.headerRight}>{right}</View>}
+      </View>
+      <Animated.View style={[styles.headerHairline, { opacity: hairline }]} />
+    </View>
   );
 }
 
@@ -876,7 +934,10 @@ export function Fab({ onPress, icon, accessibilityLabel = 'Quick log', active = 
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
+      onPress={() => {
+        hap.tap();
+        onPress();
+      }}
       style={({ pressed }) => [styles.fab, pressed && styles.fabPressed, style]}
     >
       <Animated.View style={{ transform: [{ rotate }] }}>
@@ -950,6 +1011,7 @@ export function ActionDrawer({ visible, onClose, title = 'Quick log', actions }:
             accessibilityRole="button"
             accessibilityLabel={a.label}
             onPress={() => {
+              hap.tap();
               onClose();
               a.onPress();
             }}
@@ -1120,6 +1182,31 @@ const styles = StyleSheet.create({
   toastText: { color: '#fbf9f5', fontSize: 13.5, fontWeight: '600' },
   screen: { flex: 1, backgroundColor: colors.void },
   screenContent: { padding: spacing.lg, gap: spacing.lg, flexGrow: 1 },
+  header: {
+    backgroundColor: colors.void,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
+  },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  headerLeft: { flexShrink: 1, minWidth: 0 },
+  headerEyebrow: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    color: colors.golddeep,
+    marginBottom: 2,
+  },
+  headerTitle: { fontSize: 26, color: colors.cream },
+  headerRight: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  headerHairline: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 1,
+    backgroundColor: colors.line,
+  },
   fab: {
     position: 'absolute',
     right: spacing.lg,

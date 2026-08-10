@@ -4,7 +4,7 @@
  * read-only record. Mirrors narco-protocol's web calendar page.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   Briefcase,
   CalendarDays,
@@ -29,6 +29,7 @@ import {
   Chip,
   DrawerAction,
   Fab,
+  ScreenHeader,
   ScreenScroll,
   SectionHead,
   Skeleton,
@@ -36,6 +37,7 @@ import {
   VaultRow,
   useSectionJump,
 } from '../../components/ui';
+import { Reveal, Ring } from '../../components/motion';
 import { rampColor } from '../../components/charts';
 import { fmtMin, TimeRangeTag } from '../../components/logging';
 import {
@@ -161,6 +163,7 @@ export default function CalendarScreen() {
   const [ym, setYm] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const scrollY = useRef(new Animated.Value(0)).current;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const sections = useSectionJump(scrollRef);
 
@@ -222,9 +225,30 @@ export default function CalendarScreen() {
     },
   ];
 
+  const selectedDay = selected ? byDate[selected] : undefined;
+
   return (
     <View style={styles.screenRoot}>
-      <ScreenScroll refreshing={stats.refreshing} onRefresh={stats.refresh} scrollRef={scrollRef} hasFab={ready}>
+      <ScreenHeader
+        title="Calendar"
+        eyebrow={currentYm ? monthLabel(currentYm) : 'The record'}
+        scrollY={scrollY}
+        right={
+          selectedDay ? (
+            <Ring pct={selectedDay.pct} size={38}>
+              <Text style={styles.ringLabel}>{selectedDay.pct}</Text>
+            </Ring>
+          ) : undefined
+        }
+      />
+      <ScreenScroll
+        refreshing={stats.refreshing}
+        onRefresh={stats.refresh}
+        scrollRef={scrollRef}
+        hasFab={ready}
+        scrollY={scrollY}
+        edges={[]}
+      >
         {stats.loading && !stats.data ? (
           <CalendarSkeleton />
         ) : stats.error ? (
@@ -237,18 +261,22 @@ export default function CalendarScreen() {
         ) : (
           <>
             <View onLayout={sections.register('grid')}>
-              <MonthGrid
-                byDate={byDate}
-                today={today}
-                hasData={(stats.data?.days ?? []).length > 0}
-                ym={currentYm}
-                setYm={setYm}
-                selected={selected}
-                setSelected={setSelected}
-              />
+              <Reveal index={0}>
+                <MonthGrid
+                  byDate={byDate}
+                  today={today}
+                  hasData={(stats.data?.days ?? []).length > 0}
+                  ym={currentYm}
+                  setYm={setYm}
+                  selected={selected}
+                  setSelected={setSelected}
+                />
+              </Reveal>
             </View>
             <View onLayout={sections.register('day')}>
-              <DayPanel date={selected} onChanged={stats.refresh} />
+              <Reveal index={1}>
+                <DayPanel date={selected} onChanged={stats.refresh} />
+              </Reveal>
             </View>
           </>
         )}
@@ -825,6 +853,7 @@ function ReadOnlyDay({ day }: { day: DayPayload }) {
 
 const styles = StyleSheet.create({
   screenRoot: { flex: 1, backgroundColor: colors.void },
+  ringLabel: { fontSize: 11, fontWeight: '800', color: colors.cream, ...textStyles.monoData },
   errorText: { fontSize: 13, color: colors.blood, textAlign: 'center', ...textStyles.monoData },
   retryBtn: { marginTop: spacing.md },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md },
